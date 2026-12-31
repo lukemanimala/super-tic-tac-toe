@@ -1,0 +1,319 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "leaderboard": {
+      ".read": true,
+      ".indexOn": [
+        "score"
+      ],
+      "$id": {
+        ".write": "!data.exists() && newData.exists()",
+        ".validate": "newData.hasChildren(['name','score','difficulty','timestamp'])",
+        "name": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]$/)"
+        },
+        "difficulty": {
+          ".validate": "newData.val() === 'ai-easy' || newData.val() === 'ai-hard' || newData.val() === 'ai-extreme'"
+        },
+        "score": {
+          ".validate": "newData.isNumber() && newData.val() % 1 === 0 && ((newData.parent().child('difficulty').val() === 'ai-easy' && newData.val() >= 100 && newData.val() <= 1100) || (newData.parent().child('difficulty').val() === 'ai-hard' && newData.val() >= 250 && newData.val() <= 2000) || (newData.parent().child('difficulty').val() === 'ai-extreme' && newData.val() >= 500 && newData.val() <= 2700))"
+        },
+        "timestamp": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "onlineLeaderboard": {
+      ".read": true,
+      "$player": {
+        ".write": "newData.exists() && newData.child('wins').val() >= (data.child('wins').exists() ? data.child('wins').val() : 0) && newData.child('losses').val() >= (data.child('losses').exists() ? data.child('losses').val() : 0) && newData.child('draws').val() >= (data.child('draws').exists() ? data.child('draws').val() : 0) && newData.child('wins').val() + newData.child('losses').val() + newData.child('draws').val() === (data.child('wins').exists() ? data.child('wins').val() : 0) + (data.child('losses').exists() ? data.child('losses').val() : 0) + (data.child('draws').exists() ? data.child('draws').val() : 0) + 1",
+        ".validate": "$player.matches(/^[A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]$/) && newData.hasChildren(['wins','losses','draws'])",
+        "wins": {
+          ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+        },
+        "losses": {
+          ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+        },
+        "draws": {
+          ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+        },
+        "lastUpdated": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "games": {
+      "$gameId": {
+        ".read": true,
+        ".write": "(!data.exists() && newData.exists()) || (data.child('metadata/status').val() === 'waiting' && !newData.exists())",
+        ".validate": "$gameId.matches(/^[A-Z][A-Z][A-Z][0-9][0-9][0-9]$/) && newData.hasChildren(['players','gameState'])",
+        "metadata": {
+          "status": {
+            ".write": "data.val() === 'waiting' && newData.val() === 'active'",
+            ".validate": "newData.val() === 'waiting' || newData.val() === 'active'"
+          },
+          "lastActivityAt": {
+            ".write": "root.child('games').child($gameId).exists() && newData.exists()",
+            ".validate": "newData.isNumber()"
+          },
+          "leaderboardRecorded": {
+            ".write": "!data.exists() && root.child('games').child($gameId).child('gameState/gameOver').exists() && root.child('games').child($gameId).child('gameState/gameOver').val() !== false",
+            ".validate": "newData.val() === true"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "host": {
+            ".validate": "newData.val() === 'X' || newData.val() === 'O'"
+          },
+          "winner": {
+            ".validate": "newData.val() === 'X' || newData.val() === 'O'"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "players": {
+          "$side": {
+            ".write": "!data.exists() && newData.exists() && root.child('games').child($gameId).child('metadata/status').val() === 'waiting'",
+            ".validate": "($side === 'X' || $side === 'O') && newData.hasChildren(['name'])",
+            "name": {
+              ".write": "data.exists() && newData.exists()",
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]$/)"
+            },
+            "isConnected": {
+              ".validate": "newData.isBoolean()"
+            },
+            "connected": {
+              ".validate": "newData.isBoolean()"
+            },
+            "lastSeenAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "disconnectedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "gameState": {
+          ".write": "newData.exists() && root.child('games').child($gameId).child('metadata/status').val() === 'active' && data.child('gameOver').val() === false && newData.child('currentPlayer').val() !== data.child('currentPlayer').val() && newData.child('turnCount').val() === data.child('turnCount').val() + 1",
+          ".validate": "newData.hasChildren(['currentPlayer','gameOver'])",
+          "currentPlayer": {
+            ".validate": "newData.val() === 'X' || newData.val() === 'O'"
+          },
+          "activeBoard": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 8"
+          },
+          "gameOver": {
+            ".validate": "newData.isBoolean() || newData.val() === 'draw' || newData.val() === 'X' || newData.val() === 'O'"
+          },
+          "turnCount": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 81"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "macroState": {
+            "$board": {
+              ".validate": "$board.matches(/^[0-8]$/) && (newData.val() === 'X' || newData.val() === 'O' || newData.val() === 'draw')"
+            }
+          },
+          "microBoards": {
+            "$board": {
+              ".validate": "$board.matches(/^[0-8]$/)",
+              "$cell": {
+                ".validate": "$cell.matches(/^[0-8]$/) && (newData.val() === 'X' || newData.val() === 'O')"
+              }
+            }
+          },
+          "moves": {
+            "$move": {
+              ".validate": "$move.matches(/^[0-9][0-9]?$/) && newData.hasChildren(['player','macroIndex','microIndex'])",
+              "player": {
+                ".validate": "newData.val() === 'X' || newData.val() === 'O'"
+              },
+              "macroIndex": {
+                ".validate": "newData.isNumber()"
+              },
+              "microIndex": {
+                ".validate": "newData.isNumber()"
+              },
+              "timestamp": {
+                ".validate": "newData.isNumber()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "rematchRequest": {
+          "$side": {
+            ".write": "root.child('games').child($gameId).exists()",
+            ".validate": "($side === 'X' || $side === 'O') && newData.val() === true"
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "onlineLeaderboard-dev": {
+      ".read": true,
+      "$player": {
+        ".write": "newData.exists() && newData.child('wins').val() >= (data.child('wins').exists() ? data.child('wins').val() : 0) && newData.child('losses').val() >= (data.child('losses').exists() ? data.child('losses').val() : 0) && newData.child('draws').val() >= (data.child('draws').exists() ? data.child('draws').val() : 0) && newData.child('wins').val() + newData.child('losses').val() + newData.child('draws').val() === (data.child('wins').exists() ? data.child('wins').val() : 0) + (data.child('losses').exists() ? data.child('losses').val() : 0) + (data.child('draws').exists() ? data.child('draws').val() : 0) + 1",
+        ".validate": "$player.matches(/^[A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]$/) && newData.hasChildren(['wins','losses','draws'])",
+        "wins": {
+          ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+        },
+        "losses": {
+          ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+        },
+        "draws": {
+          ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+        },
+        "lastUpdated": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "games-dev": {
+      "$gameId": {
+        ".read": true,
+        ".write": "(!data.exists() && newData.exists()) || (data.child('metadata/status').val() === 'waiting' && !newData.exists())",
+        ".validate": "$gameId.matches(/^[A-Z][A-Z][A-Z][0-9][0-9][0-9]$/) && newData.hasChildren(['players','gameState'])",
+        "metadata": {
+          "status": {
+            ".write": "data.val() === 'waiting' && newData.val() === 'active'",
+            ".validate": "newData.val() === 'waiting' || newData.val() === 'active'"
+          },
+          "lastActivityAt": {
+            ".write": "root.child('games-dev').child($gameId).exists() && newData.exists()",
+            ".validate": "newData.isNumber()"
+          },
+          "leaderboardRecorded": {
+            ".write": "!data.exists() && root.child('games-dev').child($gameId).child('gameState/gameOver').exists() && root.child('games-dev').child($gameId).child('gameState/gameOver').val() !== false",
+            ".validate": "newData.val() === true"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "host": {
+            ".validate": "newData.val() === 'X' || newData.val() === 'O'"
+          },
+          "winner": {
+            ".validate": "newData.val() === 'X' || newData.val() === 'O'"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "players": {
+          "$side": {
+            ".write": "!data.exists() && newData.exists() && root.child('games-dev').child($gameId).child('metadata/status').val() === 'waiting'",
+            ".validate": "($side === 'X' || $side === 'O') && newData.hasChildren(['name'])",
+            "name": {
+              ".write": "data.exists() && newData.exists()",
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]$/)"
+            },
+            "isConnected": {
+              ".validate": "newData.isBoolean()"
+            },
+            "connected": {
+              ".validate": "newData.isBoolean()"
+            },
+            "lastSeenAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "disconnectedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "gameState": {
+          ".write": "newData.exists() && root.child('games-dev').child($gameId).child('metadata/status').val() === 'active' && data.child('gameOver').val() === false && newData.child('currentPlayer').val() !== data.child('currentPlayer').val() && newData.child('turnCount').val() === data.child('turnCount').val() + 1",
+          ".validate": "newData.hasChildren(['currentPlayer','gameOver'])",
+          "currentPlayer": {
+            ".validate": "newData.val() === 'X' || newData.val() === 'O'"
+          },
+          "activeBoard": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 8"
+          },
+          "gameOver": {
+            ".validate": "newData.isBoolean() || newData.val() === 'draw' || newData.val() === 'X' || newData.val() === 'O'"
+          },
+          "turnCount": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 81"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "macroState": {
+            "$board": {
+              ".validate": "$board.matches(/^[0-8]$/) && (newData.val() === 'X' || newData.val() === 'O' || newData.val() === 'draw')"
+            }
+          },
+          "microBoards": {
+            "$board": {
+              ".validate": "$board.matches(/^[0-8]$/)",
+              "$cell": {
+                ".validate": "$cell.matches(/^[0-8]$/) && (newData.val() === 'X' || newData.val() === 'O')"
+              }
+            }
+          },
+          "moves": {
+            "$move": {
+              ".validate": "$move.matches(/^[0-9][0-9]?$/) && newData.hasChildren(['player','macroIndex','microIndex'])",
+              "player": {
+                ".validate": "newData.val() === 'X' || newData.val() === 'O'"
+              },
+              "macroIndex": {
+                ".validate": "newData.isNumber()"
+              },
+              "microIndex": {
+                ".validate": "newData.isNumber()"
+              },
+              "timestamp": {
+                ".validate": "newData.isNumber()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "rematchRequest": {
+          "$side": {
+            ".write": "root.child('games-dev').child($gameId).exists()",
+            ".validate": "($side === 'X' || $side === 'O') && newData.val() === true"
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}
