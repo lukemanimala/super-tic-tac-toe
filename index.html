@@ -461,6 +461,7 @@
         }
 
         .name-entry-content {
+            position: relative;
             background: var(--warm-text);
             padding: 40px;
             border-radius: 20px;
@@ -1471,6 +1472,7 @@
         <!-- Name Entry Modal -->
         <div id="nameEntryModal" class="name-entry-modal hidden" style="display: none !important;">
             <div class="name-entry-content">
+                <button class="modal-close-btn hidden" id="nameEntryClose" onclick="closeNameEntryModal()">&times;</button>
                 <h2>🎉 YOU WIN! 🎉</h2>
                 <div class="score-display" id="finalScore">0</div>
                 <div id="scoreBreakdown" style="font-size: 0.9em; margin: 10px 0; opacity: 0.9;"></div>
@@ -1483,7 +1485,7 @@
                     <input type="text" maxlength="1" class="name-input" id="nameChar5" oninput="handleNameInput(4)">
                 </div>
                 <div class="error-message" id="nameError"></div>
-                <button class="submit-score-btn" onclick="submitScore()">Submit Score</button>
+                <button class="submit-score-btn" id="submitScoreBtn" onclick="submitScore()">Submit Score</button>
             </div>
         </div>
 
@@ -1532,6 +1534,7 @@
                     <button class="online-action-btn" onclick="createOnlineGame()">Create Game</button>
                     <button class="online-action-btn" onclick="showJoinGame()">Join Game</button>
                 </div>
+                <div id="createGameError" style="color: #e74c3c; margin-top: 10px; min-height: 20px;"></div>
                 <button onclick="closeOnlineMenu()" style="margin-top: 20px; padding: 10px 20px;">Cancel</button>
             </div>
         </div>
@@ -1719,6 +1722,7 @@
         // Leaderboard state
         let gameStartTime = null;
         let currentScore = 0;
+        let pendingScoreRef = null; // Where this win's score gets saved. One key per win, so a retry can't add it twice
         let currentDifficultyFilter = 'all';
         let currentLeaderboardTab = 'games';
 
@@ -1795,6 +1799,7 @@
 
         // Show online menu modal
         function showOnlineMenu() {
+            document.getElementById('createGameError').textContent = '';
             document.getElementById('onlineMenuModal').classList.remove('hidden');
         }
 
@@ -1850,6 +1855,8 @@
 
         // Create a new online game
         async function createOnlineGame() {
+            document.getElementById('createGameError').textContent = '';
+
             try {
                 // Get player name
                 let playerName = getSavedPlayerName();
@@ -1859,9 +1866,6 @@
 
                 // Generate unique game ID
                 const gameId = await createUniqueGameId();
-                currentGameId = gameId;
-                localPlayerSide = 'X'; // Host is always X
-                isOnlineGame = true;
 
                 // Create game in Firebase
                 await database.ref(`${gamePathPrefix}/${gameId}`).set({
@@ -1892,6 +1896,10 @@
                     }
                 });
 
+                currentGameId = gameId;
+                localPlayerSide = 'X'; // Host is always X
+                isOnlineGame = true;
+
                 // Set URL
                 setGameIdInUrl(gameId);
 
@@ -1906,7 +1914,7 @@
 
             } catch (error) {
                 console.error('Error creating game:', error);
-                alert('Failed to create game. Please try again.');
+                document.getElementById('createGameError').textContent = "Couldn't create a game. The game server didn't accept it. Try again in a minute.";
             }
         }
 
@@ -1957,11 +1965,6 @@
                     playerName = 'ANON' + Math.floor(Math.random() * 10);
                 }
 
-                // Join as player O
-                currentGameId = gameIdInput;
-                localPlayerSide = 'O';
-                isOnlineGame = true;
-
                 // Update game in Firebase
                 await gameRef.update({
                     'metadata/status': 'active',
@@ -1973,6 +1976,11 @@
                         disconnectedAt: null
                     }
                 });
+
+                // Joined as player O
+                currentGameId = gameIdInput;
+                localPlayerSide = 'O';
+                isOnlineGame = true;
 
                 // Set URL
                 setGameIdInUrl(gameIdInput);
@@ -1989,7 +1997,7 @@
 
             } catch (error) {
                 console.error('Error joining game:', error);
-                document.getElementById('joinGameError').textContent = 'Failed to join game';
+                document.getElementById('joinGameError').textContent = "Couldn't join. The game server didn't accept it. Try again in a minute.";
             }
         }
 
@@ -2035,8 +2043,9 @@
                         playSound('aiMove'); // Use AI sound for opponent
                     }
 
-                    // Check if game ended
-                    if (gameData.gameState.gameOver) {
+                    // Check if game ended (this listener keeps firing after that, so handle it once per game)
+                    if (gameData.gameState.gameOver && !leaderboardUpdated) {
+                        leaderboardUpdated = true;
                         const macroWinner = checkWinner(macroState);
                         const playerXName = gameData.players.X.name;
                         const playerOName = gameData.players.O.name;
@@ -2047,24 +2056,14 @@
                             document.getElementById('gameInfo').textContent = winnerText;
                             playSound(macroWinner === localPlayerSide ? 'win' : 'lose');
 
-                            // Update online leaderboard ONCE per game
-                            if (!leaderboardUpdated) {
-                                const winnerName = macroWinner === 'X' ? playerXName : playerOName;
-                                const loserName = macroWinner === 'X' ? playerOName : playerXName;
-                                updateOnlineLeaderboard(winnerName, 'win');
-                                updateOnlineLeaderboard(loserName, 'loss');
-                                leaderboardUpdated = true;
-                            }
+                            const winnerName = macroWinner === 'X' ? playerXName : playerOName;
+                            const loserName = macroWinner === 'X' ? playerOName : playerXName;
+                            recordOnlineResult(gameId, [[winnerName, 'win'], [loserName, 'loss']]);
                         } else {
                             gameOver = true;
                             document.getElementById('gameInfo').textContent = "Game is a draw!";
 
-                            // Update online leaderboard for draw ONCE per game
-                            if (!leaderboardUpdated) {
-                                updateOnlineLeaderboard(playerXName, 'draw');
-                                updateOnlineLeaderboard(playerOName, 'draw');
-                                leaderboardUpdated = true;
-                            }
+                            recordOnlineResult(gameId, [[playerXName, 'draw'], [playerOName, 'draw']]);
                         }
 
                         // Show rematch UI
@@ -2353,6 +2352,7 @@
 
             } catch (error) {
                 console.error('Error making move:', error);
+                document.getElementById('gameInfo').textContent = "Your move didn't go through. Try it again.";
             }
         }
 
@@ -2703,7 +2703,7 @@
                     // Only show if score is valid (defensive check)
                     if (score > 0) {
                         setTimeout(() => {
-                            showNameEntryModal(score);
+                            showNameEntryModal(score, timeInSeconds);
                         }, 1500); // Wait for celebration
                     }
                 }
@@ -3410,7 +3410,8 @@
 
             for (const line of lines) {
                 const [a, b, c] = line;
-                if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+                // Three drawn boards in a row isn't a win for anyone
+                if (board[a] && board[a] !== 'draw' && board[a] === board[b] && board[a] === board[c]) {
                     return { winner: board[a], line: line };
                 }
             }
@@ -3487,57 +3488,38 @@
                     });
                     // Reverse to get highest scores first
                     leaderboard.reverse();
-                    callback(leaderboard);
+                    callback(leaderboard, null);
                 })
                 .catch((error) => {
                     console.error('Error fetching leaderboard:', error);
-                    callback([]);
+                    callback([], error);
                 });
         }
 
-        function saveToLeaderboard(name, score, difficulty) {
-            const newEntry = {
-                name: name.toUpperCase(),
-                score: score,
-                difficulty: difficulty,
-                timestamp: Date.now()
-            };
+        const leaderboardErrorHTML = '<p style="text-align: center; color: #dc2743; padding: 20px;">Couldn\'t load scores. Try again in a minute.</p>';
 
-            // Push to Firebase
-            database.ref('leaderboard').push(newEntry)
-                .then(() => {
-                    console.log('Score saved to global leaderboard!');
-                    // Clean up old entries (keep top 100)
-                    cleanupLeaderboard();
-                })
-                .catch((error) => {
-                    console.error('Error saving score:', error);
-                });
+        // Database text goes into innerHTML, so escape it first
+        function escapeHtml(value) {
+            const div = document.createElement('div');
+            div.textContent = String(value ?? '');
+            return div.innerHTML;
         }
 
-        function cleanupLeaderboard() {
-            // Get all entries, sort by score, and remove lowest ones beyond top 100
-            database.ref('leaderboard').orderByChild('score').once('value')
-                .then((snapshot) => {
-                    const entries = [];
-                    snapshot.forEach((childSnapshot) => {
-                        entries.push({
-                            key: childSnapshot.key,
-                            data: childSnapshot.val()
-                        });
-                    });
-
-                    // If more than 100 entries, remove the lowest scores
-                    if (entries.length > 100) {
-                        const toRemove = entries.slice(0, entries.length - 100);
-                        toRemove.forEach(entry => {
-                            database.ref('leaderboard/' + entry.key).remove();
-                        });
-                    }
-                })
-                .catch((error) => {
-                    console.error('Error cleaning up leaderboard:', error);
+        // Resolves once the database has confirmed the score, rejects if it was refused.
+        async function saveToLeaderboard(scoreRef, name, score, difficulty) {
+            try {
+                await scoreRef.set({
+                    name: name.toUpperCase(),
+                    score: score,
+                    difficulty: difficulty,
+                    timestamp: firebase.database.ServerValue.TIMESTAMP
                 });
+            } catch (error) {
+                // If the connection dropped after the score landed, the resend is
+                // refused because scores can't be overwritten. That still counts as saved.
+                const saved = await scoreRef.once('value').catch(() => null);
+                if (!saved || !saved.exists()) throw error;
+            }
         }
 
         function getDifficultyDisplayName(difficulty) {
@@ -3562,7 +3544,12 @@
             const container = document.getElementById('homeLeaderboardContent');
             container.innerHTML = '<p style="text-align: center; color: #999; padding: 20px;">Loading...</p>';
 
-            getLeaderboard((leaderboard) => {
+            getLeaderboard((leaderboard, error) => {
+                if (error) {
+                    container.innerHTML = leaderboardErrorHTML;
+                    return;
+                }
+
                 if (leaderboard.length === 0) {
                     container.innerHTML = '<p style="text-align: center; color: #999; padding: 20px;">No scores yet. Be the first!</p>';
                     return;
@@ -3580,9 +3567,9 @@
                     html += `
                         <tr>
                             <td>${rank}</td>
-                            <td><strong>${entry.name}</strong></td>
-                            <td>${entry.score}</td>
-                            <td><span class="difficulty-badge ${getDifficultyClass(entry.difficulty)}">${getDifficultyDisplayName(entry.difficulty)}</span></td>
+                            <td><strong>${escapeHtml(entry.name)}</strong></td>
+                            <td>${escapeHtml(entry.score)}</td>
+                            <td><span class="difficulty-badge ${getDifficultyClass(entry.difficulty)}">${escapeHtml(getDifficultyDisplayName(entry.difficulty))}</span></td>
                         </tr>
                     `;
                 });
@@ -3599,8 +3586,10 @@
             // Load the current tab
             if (currentLeaderboardTab === 'games') {
                 loadGamesLeaderboard();
-            } else {
+            } else if (currentLeaderboardTab === 'players') {
                 loadPlayersLeaderboard();
+            } else {
+                loadOnlineLeaderboard();
             }
         }
 
@@ -3643,7 +3632,12 @@
             const container = document.getElementById('gamesTable');
             container.innerHTML = '<p style="text-align: center; color: #999; padding: 40px;">Loading...</p>';
 
-            getLeaderboard((leaderboard) => {
+            getLeaderboard((leaderboard, error) => {
+                if (error) {
+                    container.innerHTML = leaderboardErrorHTML;
+                    return;
+                }
+
                 // Filter by difficulty if needed
                 let filteredLeaderboard = leaderboard;
                 if (currentDifficultyFilter !== 'all') {
@@ -3663,9 +3657,9 @@
                         html += `
                             <tr>
                                 <td>${rank}</td>
-                                <td><strong>${entry.name}</strong></td>
-                                <td>${entry.score}</td>
-                                <td><span class="difficulty-badge ${getDifficultyClass(entry.difficulty)}">${getDifficultyDisplayName(entry.difficulty)}</span></td>
+                                <td><strong>${escapeHtml(entry.name)}</strong></td>
+                                <td>${escapeHtml(entry.score)}</td>
+                                <td><span class="difficulty-badge ${getDifficultyClass(entry.difficulty)}">${escapeHtml(getDifficultyDisplayName(entry.difficulty))}</span></td>
                             </tr>
                         `;
                     });
@@ -3680,7 +3674,12 @@
             const container = document.getElementById('playersTable');
             container.innerHTML = '<p style="text-align: center; color: #999; padding: 40px;">Loading...</p>';
 
-            getLeaderboard((leaderboard) => {
+            getLeaderboard((leaderboard, error) => {
+                if (error) {
+                    container.innerHTML = leaderboardErrorHTML;
+                    return;
+                }
+
                 // Aggregate scores by player name
                 const playerStats = {};
 
@@ -3715,7 +3714,7 @@
                         html += `
                             <tr>
                                 <td>${rank}</td>
-                                <td><strong>${player.name}</strong></td>
+                                <td><strong>${escapeHtml(player.name)}</strong></td>
                                 <td>${player.totalScore}</td>
                                 <td>${player.gamesPlayed}</td>
                                 <td>${player.bestScore}</td>
@@ -3727,6 +3726,27 @@
                     container.innerHTML = html;
                 }
             });
+        }
+
+        // Both players' browsers see the game end. Whichever claims it first records
+        // both results, so a match counts once instead of twice.
+        async function recordOnlineResult(gameId, results) {
+            const claimRef = database.ref(`${gamePathPrefix}/${gameId}/metadata/leaderboardRecorded`);
+
+            try {
+                const claim = await claimRef.transaction(
+                    (recorded) => recorded ? undefined : true,
+                    undefined,
+                    false // Don't echo the claim to listeners until the database accepts it
+                );
+                if (!claim.committed) return; // Opponent's browser already has it
+
+                for (const [name, result] of results) {
+                    await updateOnlineLeaderboard(name, result);
+                }
+            } catch (error) {
+                console.error('Error recording online result:', error);
+            }
         }
 
         // Update online leaderboard with win/loss/draw
@@ -3822,7 +3842,7 @@
                         html += `
                             <tr>
                                 <td>${rank}</td>
-                                <td><strong>${player.name}</strong></td>
+                                <td><strong>${escapeHtml(player.name)}</strong></td>
                                 <td>${record}</td>
                                 <td>${totalGames}</td>
                                 <td>${winRate}%</td>
@@ -3862,7 +3882,7 @@
             document.getElementById('nameError').textContent = '';
         }
 
-        function submitScore() {
+        async function submitScore() {
             // Get name from inputs
             const char1 = document.getElementById('nameChar1').value;
             const char2 = document.getElementById('nameChar2').value;
@@ -3886,22 +3906,55 @@
             // Save name to localStorage for next time
             localStorage.setItem('playerName', name);
 
-            // Save to leaderboard
-            saveToLeaderboard(name, currentScore, gameMode);
+            // Save, and only move on once the database confirms it
+            const button = document.getElementById('submitScoreBtn');
+            const message = document.getElementById('nameError');
+            const closeButton = document.getElementById('nameEntryClose');
+            button.disabled = true;
+            button.textContent = 'Saving...';
+            message.textContent = '';
 
+            // If the player closes the box and wins again before this finishes,
+            // the box belongs to the new win and must be left alone
+            const scoreRef = pendingScoreRef;
+            const boxIsOurs = () => pendingScoreRef === scoreRef;
+
+            const slowTimer = setTimeout(() => {
+                if (!boxIsOurs()) return;
+                message.textContent = 'Still saving. Check your connection.';
+                closeButton.classList.remove('hidden');
+            }, 8000);
+
+            try {
+                await saveToLeaderboard(scoreRef, name, currentScore, gameMode);
+            } catch (error) {
+                console.error('Error saving score:', error);
+                if (!boxIsOurs()) return;
+                button.disabled = false;
+                button.textContent = 'Submit Score';
+                message.textContent = "Your score didn't save. Tap Submit to try again.";
+                closeButton.classList.remove('hidden');
+                return;
+            } finally {
+                clearTimeout(slowTimer);
+            }
+
+            displayHomeLeaderboard();
+            const boxIsOpen = !document.getElementById('nameEntryModal').classList.contains('hidden');
+            if (boxIsOurs() && boxIsOpen) {
+                closeNameEntryModal();
+                showLeaderboard();
+            }
+        }
+
+        function closeNameEntryModal() {
             // Hide name entry modal and restore display: none
             const modal = document.getElementById('nameEntryModal');
             modal.classList.add('hidden');
             modal.style.display = 'none';
-
-            // Update home leaderboard
-            displayHomeLeaderboard();
-
-            // Show leaderboard
-            showLeaderboard();
         }
 
-        function showNameEntryModal(score) {
+        function showNameEntryModal(score, timeInSeconds) {
             // CRITICAL: Multiple defensive checks to prevent accidental modal showing
             if (!score || score <= 0) {
                 console.log('showNameEntryModal blocked: invalid score', score);
@@ -3921,9 +3974,14 @@
             }
 
             currentScore = score;
+            pendingScoreRef = database.ref('leaderboard').push();
 
-            // Calculate score breakdown
-            const timeInSeconds = (Date.now() - gameStartTime) / 1000;
+            // Reset the box in case the last save was slow or failed
+            const submitButton = document.getElementById('submitScoreBtn');
+            submitButton.disabled = false;
+            submitButton.textContent = 'Submit Score';
+            document.getElementById('nameEntryClose').classList.add('hidden');
+
             const basePoints = {
                 'ai-easy': 100,
                 'ai-hard': 250,
@@ -3931,16 +3989,7 @@
             };
             const base = basePoints[gameMode];
 
-            // Calculate time multiplier (same as calculateScore function)
-            let timeMultiplier;
-            if (timeInSeconds < 60) {
-                timeMultiplier = 2.0;
-            } else if (timeInSeconds < 180) {
-                timeMultiplier = 2.0 - ((timeInSeconds - 60) / 120);
-            } else {
-                timeMultiplier = 1.0;
-            }
-            const timeBonus = Math.floor((timeMultiplier - 1) * base);
+            const timeBonus = score - base;
 
             // Display score and breakdown
             document.getElementById('finalScore').textContent = score;
@@ -4829,6 +4878,7 @@ ${logText}
             const gameIdFromUrl = getGameIdFromUrl();
             if (gameIdFromUrl && gameIdFromUrl.length === 6) {
                 // Auto-join the game
+                document.getElementById('joinGameModal').classList.remove('hidden'); // So a failed join has somewhere to say so
                 document.getElementById('joinGameInput').value = gameIdFromUrl;
                 // Wait a moment for Firebase to initialize, then auto-join
                 setTimeout(() => {

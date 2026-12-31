@@ -56,7 +56,7 @@ Think you can handle the insanity?
 - CSS3 with animations and gradients
 - Vanilla JavaScript
 - Web Audio API for procedural sound effects
-- Firebase Realtime Database for global leaderboards
+- Firebase Realtime Database for global leaderboards and online games (access rules in `database.rules.json`, pasted into Firebase console > Realtime Database > Rules)
 - Google Fonts (Space Grotesk)
 
 ---
